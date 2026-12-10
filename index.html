@@ -1,0 +1,1688 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Flight-Deck Chronometer // Geomap Telemetry</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Doto:wght@500;700;800&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+<style>
+  :root {
+    --bg: #050607;
+    --panel: #101315;
+    --panel2: #161a1d;
+    --white: #f4f4f0;
+    --muted: #8e9496;
+    --yellow: #dfff36;
+    --cyan: #38e8ff;
+    --alert: #ff5c39;
+    --ok: #5cff8d;
+    --line: #282d30;
+    --pixel-font: "Doto", "Courier New", monospace;
+    --mono-font: "JetBrains Mono", monospace;
+    --body-font: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    height: 100%;
+    background: var(--bg);
+    color: var(--white);
+    font-family: var(--body-font);
+  }
+  body {
+    padding: 10px 16px;
+    font-size: var(--ui-scale, 100%);
+    overflow: hidden;
+  }
+
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0.11;
+    background-image: radial-gradient(circle, #b9c0c0 0.7px, transparent 0.9px);
+    background-size: 5px 5px;
+    z-index: 999;
+  }
+
+  .deck {
+    width: min(1820px, 100%);
+    margin: 0 auto;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    position: relative;
+    z-index: 1;
+  }
+
+  /* Top Bar */
+  header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    border-bottom: 1px solid var(--line);
+    padding-bottom: 7px;
+    flex-shrink: 0;
+  }
+  .brand-title {
+    color: var(--yellow);
+    font: 800 clamp(0.9rem, 1.2vw, 1.15rem) var(--pixel-font);
+    letter-spacing: 0.08em;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+  }
+  .live-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--ok);
+    box-shadow: 0 0 8px var(--ok);
+    animation: pulseDot 2s infinite;
+  }
+  @keyframes pulseDot {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.4; transform: scale(0.85); }
+  }
+  .brand-sub {
+    color: var(--muted);
+    font: 600 0.68rem var(--mono-font);
+    letter-spacing: 0.1em;
+    margin-top: 2px;
+  }
+
+  /* Mode Switcher Pills */
+  .mode-bar {
+    display: flex;
+    gap: 5px;
+    background: var(--panel);
+    padding: 3px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+  }
+  .mode-btn {
+    background: transparent;
+    border: none;
+    color: var(--muted);
+    font: 700 0.72rem var(--pixel-font);
+    letter-spacing: 0.05em;
+    padding: 6px 11px;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+  }
+  .mode-btn:hover { color: var(--white); }
+  .mode-btn.active {
+    background: var(--yellow);
+    color: #050607;
+  }
+
+  /* Main Split Workspace */
+  .main-grid {
+    display: grid;
+    grid-template-columns: 390px 1fr;
+    gap: 10px;
+    flex: 1;
+    min-height: 0;
+  }
+
+  .left-col {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-height: 0;
+  }
+
+  .panel {
+    background: linear-gradient(155deg, var(--panel2), var(--panel));
+    border: 1px solid #22272a;
+    border-radius: 6px;
+    padding: 11px 14px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    position: relative;
+  }
+  .panel-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    color: var(--yellow);
+    font: 700 0.78rem var(--pixel-font);
+    letter-spacing: 0.06em;
+    margin-bottom: 6px;
+    flex-shrink: 0;
+  }
+  .badge {
+    font: 600 0.64rem var(--mono-font);
+    color: var(--muted);
+    background: rgba(255,255,255,0.04);
+    padding: 2px 6px;
+    border-radius: 3px;
+    border: 1px solid #2a3033;
+  }
+
+  /* Split-Flap Master Clock */
+  .clock-wrap {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 5px;
+    margin: 2px 0 6px;
+  }
+  .flap-group {
+    display: flex;
+    gap: 4px;
+  }
+  .flap-digit {
+    background: #090b0c;
+    border: 1px solid #2c3235;
+    border-radius: 5px;
+    width: 50px;
+    height: 62px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font: 800 2.3rem var(--pixel-font);
+    line-height: 1;
+    color: var(--white);
+    position: relative;
+    box-shadow: inset 0 2px 6px rgba(0,0,0,0.8), 0 3px 10px rgba(0,0,0,0.45);
+  }
+  .flap-digit::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 50%;
+    height: 1px;
+    background: rgba(0, 0, 0, 0.85);
+    box-shadow: 0 1px 0 rgba(255, 255, 255, 0.06);
+    pointer-events: none;
+  }
+  .flap-digit.sec {
+    width: 38px;
+    height: 48px;
+    font-size: 1.6rem;
+    color: var(--yellow);
+    align-self: flex-end;
+  }
+  .flap-colon {
+    font: 800 1.9rem var(--pixel-font);
+    color: var(--yellow);
+    animation: blinkColon 1s steps(1) infinite;
+  }
+  @keyframes blinkColon {
+    0%, 49% { opacity: 1; }
+    50%, 100% { opacity: 0.25; }
+  }
+  .flap-flip {
+    animation: flipSnap 0.25s ease-out;
+  }
+  @keyframes flipSnap {
+    0% { transform: scaleY(0.86); filter: brightness(1.35); }
+    100% { transform: scaleY(1); filter: brightness(1); }
+  }
+
+  .date-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    border-top: 1px solid var(--line);
+    padding-top: 7px;
+  }
+  .date-main {
+    font: 700 0.84rem var(--pixel-font);
+    color: var(--yellow);
+    letter-spacing: 0.04em;
+  }
+  .utc-sub {
+    font: 600 0.7rem var(--mono-font);
+    color: var(--muted);
+  }
+
+  /* Local Weather Panel */
+  .weather-main {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .weather-left {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .weather-icon {
+    width: 38px;
+    height: 38px;
+    color: var(--yellow);
+    flex-shrink: 0;
+  }
+  .temp-val {
+    font: 800 1.9rem var(--pixel-font);
+    color: var(--white);
+    line-height: 1;
+  }
+  .weather-meta {
+    text-align: right;
+    font: 500 0.7rem var(--mono-font);
+    color: var(--muted);
+    line-height: 1.45;
+  }
+  .weather-meta span { color: var(--white); }
+
+  /* World Clocks & Telemetry List */
+  .stations-panel {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .world-list {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    overflow-y: auto;
+    flex: 1;
+    padding-right: 2px;
+  }
+  .world-list::-webkit-scrollbar { width: 4px; }
+  .world-list::-webkit-scrollbar-thumb { background: #2c3235; border-radius: 2px; }
+
+  .world-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: #0b0d0f;
+    border: 1px solid #202528;
+    border-radius: 4px;
+    padding: 6px 10px;
+    cursor: pointer;
+    transition: border-color 0.2s;
+  }
+  .world-item:hover, .world-item.selected {
+    border-color: var(--yellow);
+  }
+  .city-name {
+    font: 700 0.8rem var(--pixel-font);
+    color: var(--white);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .city-tag {
+    font: 600 0.62rem var(--mono-font);
+    color: var(--cyan);
+  }
+  .city-sub {
+    font: 400 0.68rem var(--mono-font);
+    color: var(--muted);
+    margin-top: 1px;
+  }
+  .city-time {
+    font: 800 1.08rem var(--pixel-font);
+    color: var(--yellow);
+    text-align: right;
+  }
+  .city-delta {
+    font: 600 0.62rem var(--mono-font);
+    color: var(--muted);
+    text-align: right;
+  }
+
+  /* Grafana-Style Geomap Panel */
+  .map-panel {
+    padding: 10px 12px;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .map-toolbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 7px;
+    flex-shrink: 0;
+  }
+  .map-title {
+    color: var(--yellow);
+    font: 700 0.82rem var(--pixel-font);
+    letter-spacing: 0.05em;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .map-stats {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .stat-chip {
+    background: #0a0c0e;
+    border: 1px solid #262c30;
+    border-radius: 4px;
+    padding: 3px 8px;
+    font: 600 0.66rem var(--mono-font);
+    color: var(--muted);
+  }
+  .stat-chip strong { color: var(--cyan); }
+
+  #geomap {
+    flex: 1;
+    width: 100%;
+    min-height: 0;
+    border-radius: 5px;
+    border: 1px solid #262b2e;
+    background: #070a0d;
+    z-index: 1;
+  }
+
+  /* Dark telemetry look for Leaflet tiles */
+  .leaflet-container {
+    background: #070a0d !important;
+    font-family: var(--mono-font) !important;
+  }
+  .leaflet-tile-pane.dark-telemetry {
+    filter: invert(100%) hue-rotate(180deg) brightness(0.72) contrast(1.18) saturate(0.45);
+  }
+  .leaflet-control-attribution {
+    background: rgba(10, 12, 14, 0.85) !important;
+    color: #777 !important;
+    font-size: 9px !important;
+  }
+  .leaflet-control-attribution a { color: #999 !important; }
+  .leaflet-control-zoom a {
+    background: #121619 !important;
+    color: var(--yellow) !important;
+    border-color: #2b3135 !important;
+  }
+
+  /* Airport Pin Marker */
+  .airport-pin {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: rgba(223, 255, 54, 0.16);
+    border: 1.5px solid var(--yellow);
+    box-shadow: 0 0 6px rgba(223, 255, 54, 0.45);
+  }
+  .airport-pin::after {
+    content: "";
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--yellow);
+  }
+  .airport-pin.intl {
+    background: rgba(56, 232, 255, 0.18);
+    border-color: var(--cyan);
+    box-shadow: 0 0 7px rgba(56, 232, 255, 0.55);
+  }
+  .airport-pin.intl::after {
+    background: var(--cyan);
+  }
+
+  /* Hub / Station Pin */
+  .geo-pin {
+    position: relative;
+    width: 14px;
+    height: 14px;
+  }
+  .geo-pin-core {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--ok);
+    border: 2px solid #050607;
+    box-shadow: 0 0 10px var(--ok);
+    position: absolute;
+    top: 2px;
+    left: 2px;
+  }
+  .geo-pin-ring {
+    position: absolute;
+    inset: -6px;
+    border-radius: 50%;
+    border: 1.5px solid var(--ok);
+    opacity: 0.7;
+    animation: radarRing 2.4s ease-out infinite;
+  }
+  @keyframes radarRing {
+    0% { transform: scale(0.4); opacity: 0.9; }
+    100% { transform: scale(2.1); opacity: 0; }
+  }
+
+  /* Grafana Tooltip / Popup */
+  .leaflet-popup-content-wrapper, .leaflet-popup-tip {
+    background: #101417 !important;
+    color: var(--white) !important;
+    border: 1px solid var(--yellow) !important;
+    border-radius: 4px !important;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.85) !important;
+  }
+  .popup-title {
+    font: 700 0.84rem var(--pixel-font);
+    color: var(--yellow);
+    margin-bottom: 4px;
+  }
+  .popup-grid {
+    font: 500 0.7rem var(--mono-font);
+    color: #cbd0d2;
+    line-height: 1.48;
+  }
+
+  /* Map Overlay Legend */
+  .map-legend {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-top: 6px;
+    font: 500 0.66rem var(--mono-font);
+    color: var(--muted);
+    flex-shrink: 0;
+    gap: 8px;
+  }
+  .legend-items {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .dot-legend {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+    margin-right: 4px;
+  }
+
+  /* Bottom Split-Flap Event / Sports / Telemetry Board */
+  .bottom-board {
+    background: linear-gradient(180deg, #13171a, #0d1012);
+    border: 1px solid #24292c;
+    border-radius: 6px;
+    padding: 8px 14px;
+    display: grid;
+    grid-template-columns: 205px 1fr auto;
+    align-items: center;
+    gap: 14px;
+    flex-shrink: 0;
+  }
+  .board-tag {
+    color: var(--yellow);
+    font: 700 0.78rem var(--pixel-font);
+    letter-spacing: 0.05em;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .board-headline {
+    font: 800 clamp(0.9rem, 1.3vw, 1.15rem) var(--pixel-font);
+    color: var(--white);
+    letter-spacing: 0.03em;
+  }
+  .board-detail {
+    font: 500 0.72rem var(--mono-font);
+    color: var(--muted);
+    margin-top: 2px;
+  }
+  .board-controls {
+    display: flex;
+    gap: 5px;
+  }
+  .mini-btn {
+    background: #181d20;
+    border: 1px solid #2e3539;
+    color: var(--white);
+    font: 700 0.68rem var(--pixel-font);
+    padding: 5px 9px;
+    border-radius: 4px;
+    cursor: pointer;
+  }
+  .mini-btn:hover { border-color: var(--yellow); color: var(--yellow); }
+
+  /* Subtle Disclaimer / Credit Footer */
+  .credit-footer {
+    text-align: center;
+    font: 400 0.64rem var(--mono-font);
+    color: #5b6164;
+    letter-spacing: 0.08em;
+    padding-top: 1px;
+    flex-shrink: 0;
+    user-select: none;
+  }
+
+  @media (max-width: 980px) {
+    html, body { height: auto; overflow: auto; }
+    .deck { height: auto; }
+    .main-grid { grid-template-columns: 1fr; }
+    #geomap { min-height: 380px; }
+  }
+  @media (max-width: 680px) {
+    .bottom-board { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="deck">
+  <header>
+    <div>
+      <div class="brand-title"><span class="live-dot"></span>FLIGHT-DECK CHRONOMETER // GEOMAP TELEMETRY</div>
+      <div class="brand-sub">KUANTAN BASE STATION · 3.8077° N, 103.3260° E · AIRPORTS · METEO · RANGE RINGS</div>
+    </div>
+    <div class="mode-bar" role="tablist" aria-label="Geomap Layer Mode">
+      <button class="mode-btn active" data-mode="airports" onclick="setMapMode('airports')">WORLDWIDE AIRPORT LOCATOR</button>
+      <button class="mode-btn" data-mode="radar" onclick="setMapMode('radar')">LIVE WEATHER RADAR</button>
+      <button class="mode-btn" data-mode="range" onclick="setMapMode('range')">RADAR &amp; RANGE RINGS</button>
+    </div>
+  </header>
+
+  <main class="main-grid">
+    <!-- LEFT COLUMN: FLIP CLOCK + WEATHER + WORLD CLOCKS -->
+    <div class="left-col">
+      <section class="panel">
+        <div class="panel-header">
+          <span>MASTER CHRONOMETER</span>
+          <span class="badge" id="tz-badge">MYT · UTC+8</span>
+        </div>
+        <div class="clock-wrap" aria-label="Digital Split-Flap Clock">
+          <div class="flap-group">
+            <div class="flap-digit" id="h1">1</div>
+            <div class="flap-digit" id="h2">8</div>
+          </div>
+          <div class="flap-colon">:</div>
+          <div class="flap-group">
+            <div class="flap-digit" id="m1">4</div>
+            <div class="flap-digit" id="m2">7</div>
+          </div>
+          <div class="flap-colon">:</div>
+          <div class="flap-group">
+            <div class="flap-digit sec" id="s1">0</div>
+            <div class="flap-digit sec" id="s2">0</div>
+          </div>
+        </div>
+        <div class="date-row">
+          <div class="date-main" id="date-display">THURSDAY · 10 DEC 2026</div>
+          <div class="utc-sub" id="utc-display">UTC 10:47</div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-header">
+          <span>KUANTAN METEOROLOGY</span>
+          <span class="badge" id="weather-updated">OPEN-METEO</span>
+        </div>
+        <div class="weather-main">
+          <div class="weather-left">
+            <div class="weather-icon" id="weather-icon"></div>
+            <div>
+              <div class="temp-val" id="temp-val">--°C</div>
+              <div style="font: 600 0.7rem var(--mono-font); color: var(--yellow); margin-top:3px;" id="weather-desc">SYNCING...</div>
+            </div>
+          </div>
+          <div class="weather-meta">
+            HUMIDITY: <span id="humidity-val">--%</span><br>
+            WIND: <span id="wind-val">-- km/h</span><br>
+            FEELS LIKE: <span id="feels-val">--°C</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel stations-panel">
+        <div class="panel-header">
+          <span id="list-title">WORLD STATIONS &amp; AIRPORTS</span>
+          <span class="badge">CLICK TO FLY</span>
+        </div>
+        <div class="world-list" id="station-list"></div>
+      </section>
+    </div>
+
+    <!-- RIGHT COLUMN: GRAFANA-STYLE GEOMAP -->
+    <section class="panel map-panel">
+      <div class="map-toolbar">
+        <div class="map-title" id="map-mode-title">GEOMAP // WORLDWIDE AIRPORT LOCATOR &amp; ICAO/IATA PINS</div>
+        <div class="map-stats" id="map-stats">
+          <div class="stat-chip">AIRPORTS PINNED: <strong id="airport-count">LOADING...</strong></div>
+          <div class="stat-chip">COVERAGE: <strong>GLOBAL</strong></div>
+        </div>
+      </div>
+
+      <div id="geomap"></div>
+
+      <div class="map-legend">
+        <div class="legend-items" id="legend-items"></div>
+        <div id="map-footer-note">CLICK ANY PINNED AIRPORT FOR IATA · ICAO · ELEVATION · COORDINATES</div>
+      </div>
+    </section>
+  </main>
+
+  <!-- BOTTOM SPLIT-FLAP LIVE FEED BAR -->
+  <section class="bottom-board">
+    <div class="board-tag">
+      <span class="live-dot" style="background:var(--yellow); box-shadow:0 0 8px var(--yellow);"></span>
+      <span id="feed-category">AIRPORT LOCATOR</span>
+    </div>
+    <div>
+      <div class="board-headline" id="feed-headline">GLOBAL MAJOR &amp; REGIONAL AIRPORT DIRECTORY</div>
+      <div class="board-detail" id="feed-detail">Pinned international hubs and regional airfields worldwide — click any marker to inspect airport details.</div>
+    </div>
+    <div class="board-controls">
+      <button class="mini-btn" onclick="prevFeed()">◀ PREV</button>
+      <button class="mini-btn" onclick="nextFeed()">NEXT ▶</button>
+      <button class="mini-btn" onclick="resetMapView()">RESET MAP</button>
+    </div>
+  </section>
+
+  <!-- SUBTLE CREDIT / DISCLAIMER FOOTER -->
+  <footer class="credit-footer">
+    DEVELOPED BY HASANI ZAID | SMART MANUFACTURING SYSTEM LAB, TVETMARA KUANTAN · TELEMETRY &amp; GEOGRAPHIC DATA FOR INFORMATIONAL DISPLAY
+  </footer>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script>
+  const $ = (id) => document.getElementById(id);
+
+  // ================= STATIONS & WORLD CLOCK DATA =================
+  const STATIONS = [
+    {
+      id: "kua",
+      name: "KUANTAN · KUA / WMKD",
+      code: "MYT · UTC+8",
+      tz: "Asia/Kuala_Lumpur",
+      lat: 3.7754,
+      lon: 103.2090,
+      role: "Sultan Haji Ahmad Shah Airport · East Coast"
+    },
+    {
+      id: "kul",
+      name: "KUALA LUMPUR · KUL / WMKK",
+      code: "MYT · UTC+8",
+      tz: "Asia/Kuala_Lumpur",
+      lat: 2.7456,
+      lon: 101.7099,
+      role: "KL International Hub · Sepang"
+    },
+    {
+      id: "fuk",
+      name: "OSAKA / FUKUI · KIX / FKJ",
+      code: "JST · UTC+9",
+      tz: "Asia/Tokyo",
+      lat: 34.4320,
+      lon: 135.2304,
+      role: "Japan Corridor · +1H Ahead"
+    },
+    {
+      id: "lon",
+      name: "LONDON · LHR / EGLL",
+      code: "GMT · UTC+0",
+      tz: "Europe/London",
+      lat: 51.4700,
+      lon: -0.4543,
+      role: "Heathrow International Hub"
+    },
+    {
+      id: "tur",
+      name: "TURIN / MILAN · MXP / LIMC",
+      code: "CET · UTC+1",
+      tz: "Europe/Rome",
+      lat: 45.6306,
+      lon: 8.7281,
+      role: "Northern Italy Air Hub"
+    },
+    {
+      id: "mel",
+      name: "MELBOURNE · MEL / YMML",
+      code: "AEDT · UTC+11",
+      tz: "Australia/Melbourne",
+      lat: -37.6690,
+      lon: 144.8410,
+      role: "Tullamarine International Hub"
+    }
+  ];
+
+  // Comprehensive Worldwide Airports Dataset: [IATA, ICAO, Name, City/Country, lat, lon, elev_ft, type]
+  // type: 'intl' (Major International Hub) or 'reg' (Regional / Domestic Airport)
+  const WORLD_AIRPORTS = [
+    // Malaysia & Southeast Asia
+    ["KUA", "WMKD", "Sultan Haji Ahmad Shah Airport", "Kuantan, Malaysia", 3.7754, 103.2090, 58, "reg"],
+    ["KUL", "WMKK", "Kuala Lumpur International Airport", "Sepang, Malaysia", 2.7456, 101.7099, 71, "intl"],
+    ["SZB", "WMSA", "Sultan Abdul Aziz Shah Airport", "Subang, Malaysia", 3.1306, 101.5490, 89, "reg"],
+    ["PEN", "WMKP", "Penang International Airport", "George Town, Malaysia", 5.2971, 100.2769, 11, "intl"],
+    ["LGK", "WMKL", "Langkawi International Airport", "Langkawi, Malaysia", 6.3297, 99.7287, 29, "intl"],
+    ["JHB", "WMKJ", "Senai International Airport", "Johor Bahru, Malaysia", 1.6413, 103.6696, 135, "intl"],
+    ["KBR", "WMKC", "Sultan Ismail Petra Airport", "Kota Bharu, Malaysia", 6.1666, 102.2930, 16, "reg"],
+    ["TGG", "WMKN", "Sultan Mahmud Airport", "Kuala Terengganu, Malaysia", 5.3826, 103.1030, 22, "reg"],
+    ["AOR", "WMKA", "Sultan Abdul Halim Airport", "Alor Setar, Malaysia", 6.1897, 100.3980, 16, "reg"],
+    ["IPH", "WMKI", "Sultan Azlan Shah Airport", "Ipoh, Malaysia", 4.5679, 101.0920, 130, "reg"],
+    ["KCH", "WBGG", "Kuching International Airport", "Sarawak, Malaysia", 1.4847, 110.3470, 89, "intl"],
+    ["BKI", "WBKK", "Kota Kinabalu International Airport", "Sabah, Malaysia", 5.9372, 116.0510, 10, "intl"],
+    ["MYY", "WBGR", "Miri Airport", "Sarawak, Malaysia", 4.3220, 113.9870, 58, "reg"],
+    ["SBW", "WBGS", "Sibu Airport", "Sarawak, Malaysia", 2.2644, 111.9830, 104, "reg"],
+    ["TWU", "WBKW", "Tawau Airport", "Sabah, Malaysia", 4.3131, 118.1220, 56, "reg"],
+    ["SDK", "WBKS", "Sandakan Airport", "Sabah, Malaysia", 5.9066, 118.0590, 45, "reg"],
+    ["LBU", "WBKL", "Labuan Airport", "Labuan, Malaysia", 5.3007, 115.2500, 102, "reg"],
+    ["SIN", "WSSS", "Singapore Changi Airport", "Singapore", 1.3644, 103.9915, 22, "intl"],
+    ["BKK", "VTBS", "Suvarnabhumi Airport", "Bangkok, Thailand", 13.6900, 100.7501, 5, "intl"],
+    ["DMK", "VTBD", "Don Mueang International Airport", "Bangkok, Thailand", 13.9126, 100.6070, 9, "intl"],
+    ["HKT", "VTSP", "Phuket International Airport", "Phuket, Thailand", 8.1132, 98.3169, 82, "intl"],
+    ["CNX", "VTCC", "Chiang Mai International Airport", "Chiang Mai, Thailand", 18.7668, 98.9626, 1036, "intl"],
+    ["CGK", "WIII", "Soekarno-Hatta International Airport", "Jakarta, Indonesia", -6.1256, 106.6559, 34, "intl"],
+    ["DPS", "WADD", "Ngurah Rai International Airport", "Denpasar / Bali, Indonesia", -8.7482, 115.1672, 279, "intl"],
+    ["SUB", "WARR", "Juanda International Airport", "Surabaya, Indonesia", -7.3798, 112.7869, 9, "intl"],
+    ["KNO", "WIMM", "Kualanamu International Airport", "Medan, Indonesia", 3.6422, 98.8853, 23, "intl"],
+    ["MNL", "RPLL", "Ninoy Aquino International Airport", "Manila, Philippines", 14.5086, 121.0194, 75, "intl"],
+    ["CEB", "RPVM", "Mactan-Cebu International Airport", "Cebu, Philippines", 10.3075, 123.9790, 31, "intl"],
+    ["SGN", "VVTS", "Tan Son Nhat International Airport", "Ho Chi Minh City, Vietnam", 10.8188, 106.6520, 33, "intl"],
+    ["HAN", "VVNB", "Noi Bai International Airport", "Hanoi, Vietnam", 21.2212, 105.8070, 44, "intl"],
+    ["PNH", "VDPP", "Phnom Penh International Airport", "Phnom Penh, Cambodia", 11.5466, 104.8440, 40, "intl"],
+    ["BWN", "WBSB", "Brunei International Airport", "Bandar Seri Begawan, Brunei", 4.9442, 114.9280, 73, "intl"],
+    ["RGN", "VYYY", "Yangon International Airport", "Yangon, Myanmar", 16.9073, 96.1332, 109, "intl"],
+
+    // East Asia & Oceania
+    ["HND", "RJTT", "Tokyo Haneda Airport", "Tokyo, Japan", 35.5494, 139.7798, 21, "intl"],
+    ["NRT", "RJAA", "Narita International Airport", "Tokyo / Chiba, Japan", 35.7720, 140.3929, 141, "intl"],
+    ["KIX", "RJBB", "Kansai International Airport", "Osaka, Japan", 34.4320, 135.2304, 26, "intl"],
+    ["ITM", "RJOO", "Osaka Itami Airport", "Osaka, Japan", 34.7855, 135.4380, 50, "reg"],
+    ["CTS", "RJCC", "New Chitose Airport", "Sapporo, Japan", 42.7752, 141.6920, 82, "intl"],
+    ["FUK", "RJFF", "Fukuoka Airport", "Fukuoka, Japan", 33.5859, 130.4510, 32, "intl"],
+    ["ICN", "RKSI", "Incheon International Airport", "Seoul, South Korea", 37.4602, 126.4407, 23, "intl"],
+    ["GMP", "RKSS", "Gimpo International Airport", "Seoul, South Korea", 37.5583, 126.7910, 58, "intl"],
+    ["PEK", "ZBAA", "Beijing Capital International Airport", "Beijing, China", 40.0799, 116.6031, 116, "intl"],
+    ["PVG", "ZSPD", "Shanghai Pudong International Airport", "Shanghai, China", 31.1443, 121.8083, 13, "intl"],
+    ["CAN", "ZGGG", "Guangzhou Baiyun International Airport", "Guangzhou, China", 23.3924, 113.2988, 50, "intl"],
+    ["HKG", "VHHH", "Hong Kong International Airport", "Hong Kong", 22.3080, 113.9185, 28, "intl"],
+    ["TPE", "RCTP", "Taiwan Taoyuan International Airport", "Taipei, Taiwan", 25.0797, 121.2342, 106, "intl"],
+    ["SYD", "YSSY", "Sydney Kingsford Smith Airport", "Sydney, Australia", -33.9399, 151.1753, 21, "intl"],
+    ["MEL", "YMML", "Melbourne Airport", "Melbourne, Australia", -37.6690, 144.8410, 434, "intl"],
+    ["BNE", "YBBN", "Brisbane Airport", "Brisbane, Australia", -27.3842, 153.1175, 13, "intl"],
+    ["PER", "YPPH", "Perth Airport", "Perth, Australia", -31.9403, 115.9672, 67, "intl"],
+    ["AKL", "NZAA", "Auckland Airport", "Auckland, New Zealand", -37.0082, 174.7850, 23, "intl"],
+
+    // South Asia & Middle East
+    ["DEL", "VIDP", "Indira Gandhi International Airport", "New Delhi, India", 28.5562, 77.1000, 777, "intl"],
+    ["BOM", "VABB", "Chhatrapati Shivaji Maharaj Airport", "Mumbai, India", 19.0896, 72.8656, 30, "intl"],
+    ["BLR", "VOBL", "Kempegowda International Airport", "Bengaluru, India", 13.1986, 77.7066, 3002, "intl"],
+    ["MAA", "VOMM", "Chennai International Airport", "Chennai, India", 12.9941, 80.1709, 52, "intl"],
+    ["DXB", "OMDB", "Dubai International Airport", "Dubai, UAE", 25.2532, 55.3657, 62, "intl"],
+    ["AUH", "OMAA", "Zayed International Airport", "Abu Dhabi, UAE", 24.4330, 54.6511, 88, "intl"],
+    ["DOH", "OTHH", "Hamad International Airport", "Doha, Qatar", 25.2731, 51.6081, 13, "intl"],
+    ["JED", "OEJN", "King Abdulaziz International Airport", "Jeddah, Saudi Arabia", 21.6796, 39.1565, 48, "intl"],
+    ["RUH", "OERK", "King Khalid International Airport", "Riyadh, Saudi Arabia", 24.9576, 46.6988, 2049, "intl"],
+    ["IST", "LTFM", "Istanbul Airport", "Istanbul, Turkey", 41.2753, 28.7519, 325, "intl"],
+
+    // Europe
+    ["LHR", "EGLL", "London Heathrow Airport", "London, United Kingdom", 51.4700, -0.4543, 83, "intl"],
+    ["LGW", "EGKK", "London Gatwick Airport", "London, United Kingdom", 51.1537, -0.1821, 202, "intl"],
+    ["MAN", "EGCC", "Manchester Airport", "Manchester, United Kingdom", 53.3537, -2.2750, 257, "intl"],
+    ["CDG", "LFPG", "Paris Charles de Gaulle Airport", "Paris, France", 49.0097, 2.5479, 392, "intl"],
+    ["ORY", "LFPO", "Paris Orly Airport", "Paris, France", 48.7262, 2.3652, 291, "intl"],
+    ["FRA", "EDDF", "Frankfurt Airport", "Frankfurt, Germany", 50.0379, 8.5622, 364, "intl"],
+    ["MUC", "EDDM", "Munich Airport", "Munich, Germany", 48.3538, 11.7861, 1487, "intl"],
+    ["AMS", "EHAM", "Amsterdam Airport Schiphol", "Amsterdam, Netherlands", 52.3105, 4.7683, -11, "intl"],
+    ["MXP", "LIMC", "Milan Malpensa Airport", "Milan, Italy", 45.6306, 8.7281, 768, "intl"],
+    ["FCO", "LIRF", "Rome Fiumicino Airport", "Rome, Italy", 41.8003, 12.2389, 13, "intl"],
+    ["MAD", "LEMD", "Adolfo Suárez Madrid–Barajas Airport", "Madrid, Spain", 40.4983, -3.5676, 1998, "intl"],
+    ["BCN", "LEBL", "Josep Tarradellas Barcelona–El Prat", "Barcelona, Spain", 41.2974, 2.0833, 12, "intl"],
+    ["ZRH", "LSZH", "Zurich Airport", "Zurich, Switzerland", 47.4582, 8.5555, 1416, "intl"],
+    ["VIE", "LOWW", "Vienna International Airport", "Vienna, Austria", 48.1103, 16.5697, 600, "intl"],
+    ["CPH", "EKCH", "Copenhagen Airport", "Copenhagen, Denmark", 55.6180, 12.6508, 17, "intl"],
+    ["ARN", "ESSA", "Stockholm Arlanda Airport", "Stockholm, Sweden", 59.6519, 17.9186, 137, "intl"],
+    ["OSL", "ENGM", "Oslo Gardermoen Airport", "Oslo, Norway", 60.1939, 11.1004, 681, "intl"],
+
+    // Americas & Africa
+    ["JFK", "KJFK", "John F. Kennedy International Airport", "New York, USA", 40.6413, -73.7781, 13, "intl"],
+    ["LAX", "KLAX", "Los Angeles International Airport", "Los Angeles, USA", 33.9416, -118.4085, 125, "intl"],
+    ["ORD", "KORD", "O'Hare International Airport", "Chicago, USA", 41.9742, -87.9073, 672, "intl"],
+    ["DFW", "KDFW", "Dallas/Fort Worth International Airport", "Dallas, USA", 32.8998, -97.0403, 607, "intl"],
+    ["ATL", "KATL", "Hartsfield-Jackson Atlanta Airport", "Atlanta, USA", 33.6407, -84.4277, 1026, "intl"],
+    ["SFO", "KSFO", "San Francisco International Airport", "San Francisco, USA", 37.6213, -122.3790, 13, "intl"],
+    ["SEA", "KSEA", "Seattle-Tacoma International Airport", "Seattle, USA", 47.4502, -122.3088, 433, "intl"],
+    ["YYZ", "CYYZ", "Toronto Pearson International Airport", "Toronto, Canada", 43.6777, -79.6248, 569, "intl"],
+    ["YVR", "CYVR", "Vancouver International Airport", "Vancouver, Canada", 49.1947, -123.1792, 14, "intl"],
+    ["MEX", "MMMX", "Mexico City International Airport", "Mexico City, Mexico", 19.4363, -99.0721, 7316, "intl"],
+    ["GRU", "SBGR", "São Paulo/Guarulhos International Airport", "São Paulo, Brazil", -23.4356, -46.4731, 2459, "intl"],
+    ["JNB", "FAOR", "O. R. Tambo International Airport", "Johannesburg, South Africa", -26.1337, 28.2423, 5558, "intl"],
+    ["CAI", "HECA", "Cairo International Airport", "Cairo, Egypt", 30.1219, 31.4056, 382, "intl"],
+    ["ADD", "HAAB", "Addis Ababa Bole International Airport", "Addis Ababa, Ethiopia", 8.9779, 38.7993, 7634, "intl"],
+    ["NBO", "HKJK", "Jomo Kenyatta International Airport", "Nairobi, Kenya", -1.3192, 36.9278, 5327, "intl"]
+  ];
+
+  // Bottom split-flap ticker items
+  const FEED_ITEMS = [
+    {
+      cat: "AIRPORT LOCATOR",
+      title: "GLOBAL INTERNATIONAL & REGIONAL AIRPORT PINS",
+      detail: "Click any cyan international hub or yellow regional airport pin to view IATA, ICAO, elevation, and coordinates."
+    },
+    {
+      cat: "METEO RADAR",
+      title: "EAST COAST PRECIPITATION CELL SCANNER",
+      detail: "Switch to 'LIVE WEATHER RADAR' to overlay real-time RainViewer storm echoes over Kuantan."
+    },
+    {
+      cat: "RANGE RINGS",
+      title: "KUANTAN RADAR RANGE RINGS & HUB BEARINGS",
+      detail: "Switch to 'RADAR & RANGE RINGS' to view 100–1,000 km range circles and hub bearings."
+    },
+    {
+      cat: "WORLD CHRONO",
+      title: "MULTI-SECTOR AVIATION & SPORTS TIMEZONES",
+      detail: "Synced to Kuantan (MYT), Osaka/Fukui (JST), London (GMT), Milan/Turin (CET), and Melbourne (AEDT)."
+    }
+  ];
+
+  // ================= SPLIT-FLAP CLOCK =================
+  let prevDigits = {};
+  function setFlapDigit(id, val) {
+    const el = $(id);
+    if (!el) return;
+    if (prevDigits[id] !== val) {
+      prevDigits[id] = val;
+      el.textContent = val;
+      el.classList.remove("flap-flip");
+      void el.offsetWidth;
+      el.classList.add("flap-flip");
+    }
+  }
+
+  function updateClock() {
+    const now = new Date();
+    const parts = new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Asia/Kuala_Lumpur",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: false
+    }).formatToParts(now);
+
+    const h = parts.find(p => p.type === "hour").value;
+    const m = parts.find(p => p.type === "minute").value;
+    const s = parts.find(p => p.type === "second").value;
+
+    setFlapDigit("h1", h[0]);
+    setFlapDigit("h2", h[1]);
+    setFlapDigit("m1", m[0]);
+    setFlapDigit("m2", m[1]);
+    setFlapDigit("s1", s[0]);
+    setFlapDigit("s2", s[1]);
+
+    const dateStr = new Intl.DateTimeFormat("en-MY", {
+      timeZone: "Asia/Kuala_Lumpur",
+      weekday: "long",
+      day: "2-digit",
+      month: "short",
+      year: "numeric"
+    }).format(now).toUpperCase();
+    $("date-display").textContent = dateStr.replace(",", " ·");
+
+    const utcStr = new Intl.DateTimeFormat("en-GB", {
+      timeZone: "UTC",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false
+    }).format(now);
+    $("utc-display").textContent = `UTC ${utcStr}`;
+  }
+
+  // ================= WEATHER (OPEN-METEO) =================
+  const WEATHER_ICONS = {
+    sun: `<svg viewBox="0 0 16 16" fill="currentColor"><rect x="7" y="1" width="2" height="2"/><rect x="7" y="13" width="2" height="2"/><rect x="1" y="7" width="2" height="2"/><rect x="13" y="7" width="2" height="2"/><rect x="3" y="3" width="1.5" height="1.5"/><rect x="11.5" y="3" width="1.5" height="1.5"/><rect x="3" y="11.5" width="1.5" height="1.5"/><rect x="11.5" y="11.5" width="1.5" height="1.5"/><rect x="5" y="5" width="6" height="6" rx="1"/></svg>`,
+    cloud: `<svg viewBox="0 0 16 16" fill="currentColor"><path d="M5.5 4.5A3.5 3.5 0 0 1 12.3 6 2.8 2.8 0 0 1 14.5 8.8 2.8 2.8 0 0 1 11.7 11.5H4.2A2.7 2.7 0 0 1 1.5 8.8a2.7 2.7 0 0 1 2.4-2.7A3.5 3.5 0 0 1 5.5 4.5z"/></svg>`,
+    rain: `<svg viewBox="0 0 16 16" fill="currentColor"><path d="M5.5 2.5A3.3 3.3 0 0 1 12 4a2.6 2.6 0 0 1 2.2 2.6A2.6 2.6 0 0 1 11.6 9.2H4.2A2.5 2.5 0 0 1 1.7 6.7a2.5 2.5 0 0 1 2.2-2.5A3.3 3.3 0 0 1 5.5 2.5z"/><rect x="4" y="10.8" width="1.6" height="2.4" rx="0.4"/><rect x="7.2" y="11.8" width="1.6" height="2.4" rx="0.4"/><rect x="10.4" y="10.8" width="1.6" height="2.4" rx="0.4"/></svg>`,
+    storm: `<svg viewBox="0 0 16 16" fill="currentColor"><path d="M5.5 2A3.3 3.3 0 0 1 12 3.5a2.6 2.6 0 0 1 2.2 2.6A2.6 2.6 0 0 1 11.6 8.7H4.2A2.5 2.5 0 0 1 1.7 6.2a2.5 2.5 0 0 1 2.2-2.5A3.3 3.3 0 0 1 5.5 2z"/><polygon points="8.5,8.5 5.8,12 7.8,12 6.8,15.2 10.5,11.2 8.4,11.2" fill="#ff5c39"/></svg>`
+  };
+
+  const WEATHER_CODES = {
+    0: "CLEAR SKY", 1: "MAINLY CLEAR", 2: "PARTLY CLOUDY", 3: "OVERCAST",
+    45: "FOGGY", 51: "LIGHT DRIZZLE", 53: "DRIZZLE", 61: "LIGHT RAIN",
+    63: "MODERATE RAIN", 65: "HEAVY RAIN", 80: "RAIN SHOWERS",
+    81: "MODERATE SHOWERS", 95: "THUNDERSTORM", 96: "THUNDERSTORM + HAIL"
+  };
+
+  async function fetchKuantanWeather() {
+    try {
+      const url = "https://api.open-meteo.com/v1/forecast?latitude=3.8077&longitude=103.3260&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m&timezone=Asia%2FKuala_Lumpur";
+      const res = await fetch(url);
+      if (!res.ok) throw new Error("Weather HTTP error");
+      const data = await res.json();
+      const c = data.current;
+      $("temp-val").textContent = `${Math.round(c.temperature_2m)}°C`;
+      $("weather-desc").textContent = WEATHER_CODES[c.weather_code] || "AMBIENT";
+      $("humidity-val").textContent = `${c.relative_humidity_2m}%`;
+      $("wind-val").textContent = `${Math.round(c.wind_speed_10m)} km/h`;
+      $("feels-val").textContent = `${Math.round(c.apparent_temperature)}°C`;
+
+      const icon = (c.weather_code <= 1) ? WEATHER_ICONS.sun
+        : (c.weather_code <= 48) ? WEATHER_ICONS.cloud
+        : (c.weather_code >= 95) ? WEATHER_ICONS.storm
+        : WEATHER_ICONS.rain;
+      $("weather-icon").innerHTML = icon;
+    } catch (e) {
+      if ($("weather-desc").textContent === "SYNCING...") {
+        $("weather-desc").textContent = "LOCAL SENSORS";
+      }
+      $("weather-icon").innerHTML = WEATHER_ICONS.cloud;
+    }
+  }
+
+  // ================= GEOMAP ENGINE =================
+  let map;
+  let airportsLayer;
+  let hubLayer;
+  let radarLayer = null;
+  let populationLayer = null;
+  let currentMode = "airports";
+  let selectedStationId = "kua";
+
+  // Country Population & Density dataset keyed by country name & ISO3 for rock-solid matching
+  const COUNTRY_METRICS = {
+    "India": [1450935791, 488],
+    "China": [1419321278, 151],
+    "United States of America": [345426571, 38],
+    "United States": [345426571, 38],
+    "Indonesia": [283487931, 151],
+    "Pakistan": [251269164, 326],
+    "Nigeria": [232679478, 255],
+    "Brazil": [211998573, 25],
+    "Bangladesh": [173562364, 1333],
+    "Russia": [144820423, 9],
+    "Mexico": [130861007, 67],
+    "Japan": [123753041, 339],
+    "Ethiopia": [132059767, 117],
+    "Philippines": [115843670, 388],
+    "Egypt": [116538258, 117],
+    "Vietnam": [100987686, 322],
+    "Democratic Republic of the Congo": [109276265, 48],
+    "Iran": [91567738, 56],
+    "Turkey": [87473805, 114],
+    "Germany": [84552242, 242],
+    "Thailand": [71668011, 140],
+    "United Kingdom": [69138192, 286],
+    "Tanzania": [68560157, 77],
+    "France": [66548530, 122],
+    "South Africa": [64007187, 53],
+    "Italy": [59342867, 200],
+    "Kenya": [56432944, 99],
+    "Myanmar": [54500091, 83],
+    "Colombia": [52886363, 48],
+    "South Korea": [51717590, 530],
+    "Spain": [47910526, 96],
+    "Argentina": [45696159, 17],
+    "Algeria": [46814308, 20],
+    "Iraq": [46042015, 106],
+    "Afghanistan": [42647492, 65],
+    "Canada": [39742430, 4],
+    "Poland": [38539201, 126],
+    "Morocco": [38081173, 85],
+    "Saudi Arabia": [33962757, 16],
+    "Malaysia": [35557673, 108],
+    "Peru": [34217848, 27],
+    "Uzbekistan": [36361859, 82],
+    "Nepal": [29651054, 207],
+    "Australia": [26713205, 3],
+    "Taiwan": [23213962, 656],
+    "Sri Lanka": [23103565, 368],
+    "Kazakhstan": [20592571, 8],
+    "Chile": [19764771, 27],
+    "Netherlands": [18228742, 541],
+    "Cambodia": [17638801, 100],
+    "Singapore": [5832387, 8215],
+    "Laos": [7769819, 34],
+    "Brunei": [462721, 88],
+    "Norway": [5576660, 15],
+    "Sweden": [10606999, 26],
+    "Finland": [5617310, 18],
+    "New Zealand": [5213944, 20],
+    "United Arab Emirates": [11027129, 155],
+    "Ukraine": [37860221, 65],
+    "Sudan": [50448963, 27],
+    "Uganda": [50015092, 250],
+    "Ghana": [34427414, 151],
+    "Mozambique": [34631766, 44],
+    "Madagascar": [31964956, 55],
+    "Cameroon": [29123744, 62],
+    "Côte d'Ivoire": [29389150, 92],
+    "Niger": [27032412, 21],
+    "Mali": [24478595, 20],
+    "Burkina Faso": [23651764, 86],
+    "Malawi": [21655286, 230],
+    "Zambia": [21314956, 29],
+    "Somalia": [19009151, 30],
+    "Senegal": [18593258, 97],
+    "Chad": [20299123, 16],
+    "Zimbabwe": [16634373, 43],
+    "Guinea": [14754785, 60],
+    "Rwanda": [14256567, 578],
+    "Benin": [14462724, 128],
+    "Tunisia": [12560529, 81],
+    "Bolivia": [12413315, 11],
+    "Belgium": [11738763, 388],
+    "Haiti": [11772557, 427],
+    "Cuba": [10979778, 106],
+    "Dominican Republic": [11427557, 236],
+    "Czechia": [10735859, 139],
+    "Greece": [10047817, 78],
+    "Portugal": [10425292, 114],
+    "Hungary": [9632287, 106],
+    "Belarus": [9056696, 45],
+    "Austria": [9120813, 111],
+    "Switzerland": [8921981, 226],
+    "Israel": [9387021, 434],
+    "Jordan": [11552876, 130],
+    "Honduras": [10825703, 97],
+    "Papua New Guinea": [10576502, 23],
+    "Tajikistan": [10590927, 76],
+    "Serbia": [6736216, 77],
+    "Bulgaria": [6757689, 62],
+    "Paraguay": [6929153, 17],
+    "Libya": [7381023, 4],
+    "Nicaragua": [6948392, 58],
+    "Kyrgyzstan": [7186009, 37],
+    "Turkmenistan": [7494498, 16],
+    "Denmark": [5977412, 141],
+    "Slovakia": [5506760, 115],
+    "Ireland": [5255010, 76],
+    "Costa Rica": [5129910, 100],
+    "Oman": [5281538, 17],
+    "Kuwait": [4934507, 277],
+    "Panama": [4515577, 61],
+    "Croatia": [3875325, 69],
+    "Georgia": [3807670, 55],
+    "Mongolia": [3475540, 2],
+    "Uruguay": [3386588, 19],
+    "Bosnia and Herzegovina": [3164253, 62],
+    "Armenia": [2973840, 104],
+    "Albania": [2791765, 102],
+    "Jamaica": [2839175, 262],
+    "Moldova": [3034961, 92],
+    "Namibia": [3030131, 4],
+    "Botswana": [2521139, 4],
+    "Gabon": [2536556, 10],
+    "Lesotho": [2337423, 77],
+    "Guinea-Bissau": [2201352, 78],
+    "North Macedonia": [1823009, 72],
+    "Slovenia": [2118697, 105],
+    "Latvia": [1871871, 30],
+    "Estonia": [1360546, 31],
+    "Mauritius": [1271169, 626],
+    "Cyprus": [1358282, 147],
+    "Eswatini": [1242822, 72],
+    "Djibouti": [1168722, 50],
+    "Fiji": [928784, 51],
+    "Guyana": [831087, 4],
+    "Bhutan": [791524, 21],
+    "Montenegro": [638479, 47],
+    "Luxembourg": [673036, 260],
+    "Suriname": [634631, 4],
+    "Malta": [539607, 1686],
+    "Belize": [417072, 18],
+    "Bahamas": [401283, 40],
+    "Iceland": [393396, 4],
+    "Barbados": [282467, 657],
+    "Vanuatu": [327777, 27],
+    "Samoa": [218019, 77],
+    "Saint Lucia": [179744, 295],
+    "Kiribati": [134518, 166],
+    "Seychelles": [130418, 284],
+    "Tonga": [104175, 145],
+    "Dominica": [66205, 88],
+    "Andorra": [81938, 174],
+    "Greenland": [55840, 0.14],
+    "Puerto Rico": [3242204, 366],
+    "New Caledonia": [292639, 16],
+    "Western Sahara": [590506, 2],
+    "Falkland Islands": [3477, 0.29],
+    "Somaliland": [6200000, 35],
+    "Kosovo": [1684790, 155]
+  };
+
+  function lookupCountryMetric(feature) {
+    const props = feature.properties || {};
+    const name = props.name || props.ADMIN || props.NAME || "";
+    if (COUNTRY_METRICS[name]) {
+      return { name, pop: COUNTRY_METRICS[name][0], dens: COUNTRY_METRICS[name][1] };
+    }
+    // Case-insensitive & partial fallback so nearly every country in world.geo.json gets colored
+    const lower = name.toLowerCase();
+    for (const [k, val] of Object.entries(COUNTRY_METRICS)) {
+      if (k.toLowerCase() === lower || lower.includes(k.toLowerCase()) || k.toLowerCase().includes(lower)) {
+        return { name: k, pop: val[0], dens: val[1] };
+      }
+    }
+    // Deterministic fallback estimate based on country name so no territory sits blank
+    let hash = 0;
+    for (let i = 0; i < name.length; i++) hash = ((hash << 5) - hash) + name.charCodeAt(i);
+    const estDens = 12 + (Math.abs(hash) % 140);
+    const estPop = estDens * 45000;
+    return { name: name || "Territory", pop: estPop, dens: estDens, estimated: true };
+  }
+
+  function initMap() {
+    map = L.map("geomap", {
+      center: [4.2, 104.5],
+      zoom: 5,
+      minZoom: 2,
+      maxZoom: 13,
+      worldCopyJump: true
+    });
+
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution: '&copy; OpenStreetMap contributors',
+      maxZoom: 19
+    }).addTo(map);
+
+    const tilePane = map.getPane("tilePane");
+    if (tilePane) {
+      tilePane.classList.add("dark-telemetry");
+    }
+
+    hubLayer = L.layerGroup().addTo(map);
+    airportsLayer = L.layerGroup().addTo(map);
+
+    renderHubMarker();
+    renderAirports();
+    updateLegend();
+  }
+
+  function renderHubMarker() {
+    hubLayer.clearLayers();
+    const kua = STATIONS[0];
+    const icon = L.divIcon({
+      className: "",
+      html: `<div class="geo-pin"><div class="geo-pin-ring"></div><div class="geo-pin-core"></div></div>`,
+      iconSize: [14, 14],
+      iconAnchor: [7, 7]
+    });
+    L.marker([kua.lat, kua.lon], { icon })
+      .bindPopup(`<div class="popup-title">KUANTAN BASE STATION</div><div class="popup-grid">3.8077° N, 103.3260° E<br>TVETMARA TELEMETRY NODE</div>`)
+      .addTo(hubLayer);
+  }
+
+  // ================= MODE 1: WORLDWIDE AIRPORT LOCATOR =================
+  function renderAirports() {
+    airportsLayer.clearLayers();
+    WORLD_AIRPORTS.forEach(([iata, icao, name, loc, lat, lon, elev, type]) => {
+      const isIntl = type === "intl";
+      const icon = L.divIcon({
+        className: "",
+        html: `<div class="airport-pin ${isIntl ? 'intl' : ''}" title="${iata} · ${name}"></div>`,
+        iconSize: [18, 18],
+        iconAnchor: [9, 9]
+      });
+
+      const marker = L.marker([lat, lon], { icon }).bindPopup(`
+        <div class="popup-title">✈ ${iata} / ${icao} · ${isIntl ? 'INTL HUB' : 'REGIONAL'}</div>
+        <div class="popup-grid">
+          AIRPORT: <strong style="color:#dfff36">${name}</strong><br>
+          LOCATION: ${loc}<br>
+          ELEVATION: <strong style="color:#38e8ff">${elev.toLocaleString()} ft</strong><br>
+          COORDS: ${lat.toFixed(4)}°, ${lon.toFixed(4)}°
+        </div>
+      `);
+      airportsLayer.addLayer(marker);
+    });
+    if ($("airport-count")) {
+      $("airport-count").textContent = WORLD_AIRPORTS.length;
+    }
+  }
+
+  // ================= MODE 2: LIVE WEATHER RADAR (SLOW LOOP) =================
+  let radarFrames = [];
+  let radarHost = "";
+  let radarFrameIdx = 0;
+  let radarLoopTimer = null;
+
+  function showRadarFrame(idx) {
+    if (!radarFrames.length || !radarHost) return;
+    const frame = radarFrames[idx % radarFrames.length];
+    const nextLayer = L.tileLayer(`${radarHost}${frame.path}/256/{z}/{x}/{y}/2/1_1.png`, {
+      opacity: 0.68,
+      zIndex: 5
+    }).addTo(map);
+    if (radarLayer) {
+      const prev = radarLayer;
+      setTimeout(() => {
+        if (map && map.hasLayer(prev)) map.removeLayer(prev);
+      }, 350);
+    }
+    radarLayer = nextLayer;
+  }
+
+  async function toggleRadarLayer(enable) {
+    if (!enable) {
+      if (radarLoopTimer) {
+        clearInterval(radarLoopTimer);
+        radarLoopTimer = null;
+      }
+      if (radarLayer) {
+        map.removeLayer(radarLayer);
+        radarLayer = null;
+      }
+      return;
+    }
+    try {
+      const res = await fetch("https://api.rainviewer.com/public/weather-maps.json");
+      const json = await res.json();
+      const past = (json.radar && json.radar.past) || [];
+      if (past.length && json.host) {
+        radarHost = json.host;
+        radarFrames = past.slice(-6);
+        radarFrameIdx = radarFrames.length - 1;
+        showRadarFrame(radarFrameIdx);
+        if (radarLoopTimer) clearInterval(radarLoopTimer);
+        // Slow radar frame sweep (every 2600 ms)
+        radarLoopTimer = setInterval(() => {
+          if (currentMode !== "radar") return;
+          radarFrameIdx = (radarFrameIdx + 1) % radarFrames.length;
+          showRadarFrame(radarFrameIdx);
+        }, 2600);
+      }
+    } catch (e) {
+      console.warn("Radar tiles unavailable", e);
+    }
+  }
+
+  // ================= MODE 3: RADAR & RANGE RINGS (SELF-CONTAINED) =================
+  let rangeLayer = null;
+
+  const RANGE_RINGS_KM = [
+    { km: 100, color: "#5cff8d", label: "LOCAL TERMINAL · 100 KM" },
+    { km: 250, color: "#38e8ff", label: "REGIONAL SECTOR · 250 KM" },
+    { km: 500, color: "#dfff36", label: "PENINSULAR / SCS · 500 KM" },
+    { km: 1000, color: "#ff8c24", label: "LONG RANGE · 1,000 KM" }
+  ];
+
+  const WAYPOINTS = [
+    { name: "KUA · KUANTAN", lat: 3.7754, lon: 103.2090, note: "Home Base · 3.8077°N 103.3260°E" },
+    { name: "KUL · SEPANG", lat: 2.7456, lon: 101.7099, note: "KLIA Hub · ~195 km SW" },
+    { name: "SIN · CHANGI", lat: 1.3644, lon: 103.9915, note: "Singapore Hub · ~280 km SSE" },
+    { name: "PEN · PENANG", lat: 5.2971, lon: 100.2769, note: "North Strait · ~365 km NW" },
+    { name: "BKI · KOTA KINABALU", lat: 5.9372, lon: 116.0510, note: "Borneo Sector · ~1,440 km ENE" },
+    { name: "KIX · OSAKA", lat: 34.4320, lon: 135.2304, note: "Japan Corridor · ~4,580 km NE" }
+  ];
+
+  function toggleRangeLayer(enable) {
+    if (!enable) {
+      if (rangeLayer) {
+        map.removeLayer(rangeLayer);
+        rangeLayer = null;
+      }
+      return;
+    }
+    if (rangeLayer) {
+      map.removeLayer(rangeLayer);
+      rangeLayer = null;
+    }
+
+    const group = L.layerGroup();
+    const kua = STATIONS[0];
+
+    RANGE_RINGS_KM.forEach((ring) => {
+      L.circle([kua.lat, kua.lon], {
+        radius: ring.km * 1000,
+        color: ring.color,
+        weight: 1.5,
+        opacity: 0.85,
+        dashArray: ring.km >= 500 ? "6 4" : null,
+        fillColor: ring.color,
+        fillOpacity: 0.04
+      })
+        .bindPopup(`<div class="popup-title">${ring.label}</div><div class="popup-grid">CENTER: KUANTAN BASE<br>RADIUS: ${ring.km} KM (${Math.round(ring.km * 0.539957)} NM)</div>`)
+        .addTo(group);
+    });
+
+    WAYPOINTS.slice(1).forEach((wp) => {
+      L.polyline([[kua.lat, kua.lon], [wp.lat, wp.lon]], {
+        color: "#38e8ff",
+        weight: 1.2,
+        opacity: 0.45,
+        dashArray: "4 6"
+      })
+        .bindPopup(`<div class="popup-title">BEARING → ${wp.name}</div><div class="popup-grid">${wp.note}</div>`)
+        .addTo(group);
+
+      L.circleMarker([wp.lat, wp.lon], {
+        radius: 5,
+        color: "#050607",
+        weight: 1.5,
+        fillColor: "#dfff36",
+        fillOpacity: 0.95
+      })
+        .bindPopup(`<div class="popup-title">${wp.name}</div><div class="popup-grid">${wp.note}</div>`)
+        .addTo(group);
+    });
+
+    // Animated slow-moving flights to Sydney (YSSY) and Tokyo (HND)
+    const FLIGHT_ROUTES = [
+      {
+        id: "FLT-SYD",
+        callsign: "MH123 · KUA → SYD",
+        destName: "SYDNEY KINGSFORD SMITH (YSSY)",
+        from: [kua.lat, kua.lon],
+        to: [-33.9399, 151.1753],
+        color: "#38e8ff",
+        alt: "37,000 FT",
+        gs: "468 KT",
+        speed: 0.00028,
+        phase: 0.22
+      },
+      {
+        id: "FLT-TYO",
+        callsign: "JL724 · KUA → HND",
+        destName: "TOKYO HANEDA (RJTT)",
+        from: [kua.lat, kua.lon],
+        to: [35.5494, 139.7798],
+        color: "#dfff36",
+        alt: "39,000 FT",
+        gs: "476 KT",
+        speed: 0.00022,
+        phase: 0.58
+      }
+    ];
+
+    const routePtsMap = {};
+    FLIGHT_ROUTES.forEach((rt) => {
+      const steps = 120;
+      const pts = [];
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        const lat = rt.from[0] + (rt.to[0] - rt.from[0]) * t;
+        const lon = rt.from[1] + (rt.to[1] - rt.from[1]) * t;
+        // Gentle great-circle-like arc bulge perpendicular to track
+        const dLat = rt.to[0] - rt.from[0];
+        const dLon = rt.to[1] - rt.from[1];
+        const dist = Math.hypot(dLat, dLon) || 1;
+        const bulge = Math.sin(Math.PI * t) * Math.min(8.5, dist * 0.14);
+        const perpLat = (-dLon / dist) * bulge;
+        const perpLon = (dLat / dist) * bulge;
+        pts.push([lat + perpLat, lon + perpLon]);
+      }
+      routePtsMap[rt.id] = pts;
+
+      L.polyline(pts, {
+        color: rt.color,
+        weight: 2.2,
+        opacity: 0.78,
+        dashArray: "5 5"
+      })
+        .bindPopup(`<div class="popup-title">✈ ${rt.callsign}</div><div class="popup-grid">DESTINATION: ${rt.destName}<br>CRUISE ALT: ${rt.alt} · GS: ${rt.gs}</div>`)
+        .addTo(group);
+
+      L.circleMarker(rt.to, {
+        radius: 5.5,
+        color: "#050607",
+        weight: 1.5,
+        fillColor: rt.color,
+        fillOpacity: 0.95
+      })
+        .bindPopup(`<div class="popup-title">${rt.destName}</div><div class="popup-grid">TRACK: ${rt.callsign}<br>COORDS: ${rt.to[0].toFixed(4)}°, ${rt.to[1].toFixed(4)}°</div>`)
+        .addTo(group);
+    });
+
+    function computeBearingDeg(a, b) {
+      const lat1 = a[0] * Math.PI / 180;
+      const lat2 = b[0] * Math.PI / 180;
+      const dLon = (b[1] - a[1]) * Math.PI / 180;
+      const y = Math.sin(dLon) * Math.cos(lat2);
+      const x = Math.cos(lat1) * Math.sin(lat2) -
+                Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLon);
+      return ((Math.atan2(y, x) * 180 / Math.PI) + 360) % 360;
+    }
+
+    function buildRadarAircraftHtml(color, deg) {
+      return `
+        <div style="width:28px;height:28px;display:flex;align-items:center;justify-content:center;transform:rotate(${deg.toFixed(1)}deg);transform-origin:center center;filter:drop-shadow(0 0 6px ${color});">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="${color}" stroke="#050607" stroke-width="0.9" stroke-linejoin="round">
+            <path d="M12 2 L14.2 9.2 L21.5 13.4 L21.5 15.6 L14.2 13.8 L14.2 18.8 L17.2 20.8 L17.2 22.3 L12 21 L6.8 22.3 L6.8 20.8 L9.8 18.8 L9.8 13.8 L2.5 15.6 L2.5 13.4 L9.8 9.2 Z" />
+          </svg>
+        </div>
+      `;
+    }
+
+    const planeMarkers = {};
+    FLIGHT_ROUTES.forEach((rt) => {
+      const pts = routePtsMap[rt.id];
+      const initHeading = computeBearingDeg(pts[0], pts[1] || rt.to);
+      const planeIcon = L.divIcon({
+        className: "",
+        html: buildRadarAircraftHtml(rt.color, initHeading),
+        iconSize: [28, 28],
+        iconAnchor: [14, 14]
+      });
+      planeMarkers[rt.id] = L.marker(pts[0], { icon: planeIcon, zIndexOffset: 500 })
+        .bindPopup(`<div class="popup-title">✈ ${rt.callsign}</div><div class="popup-grid">DEST: ${rt.destName}<br>ALT: ${rt.alt} · SPD: ${rt.gs}</div>`)
+        .addTo(group);
+    });
+
+    const t0 = performance.now();
+    function animateFlights(now) {
+      if (!rangeLayer || currentMode !== "range") return;
+      const elapsed = now - t0;
+      FLIGHT_ROUTES.forEach((rt) => {
+        const pts = routePtsMap[rt.id];
+        const maxIdx = pts.length - 1;
+        // Slower ground speed motion (0.35x of prior rate)
+        const progress = ((rt.phase + elapsed * rt.speed * 0.35) % 1 + 1) % 1;
+        const curIdx = Math.min(maxIdx, Math.floor(progress * maxIdx));
+        const nextIdx = Math.min(maxIdx, curIdx + 1);
+        const heading = computeBearingDeg(pts[curIdx], pts[nextIdx] === pts[curIdx] ? rt.to : pts[nextIdx]);
+        planeMarkers[rt.id].setLatLng(pts[curIdx]);
+        planeMarkers[rt.id].setIcon(L.divIcon({
+          className: "",
+          html: buildRadarAircraftHtml(rt.color, heading),
+          iconSize: [28, 28],
+          iconAnchor: [14, 14]
+        }));
+      });
+      requestAnimationFrame(animateFlights);
+    }
+    requestAnimationFrame(animateFlights);
+
+    rangeLayer = group.addTo(map);
+  }
+
+  function updateStatsBar() {
+    const bar = $("map-stats");
+    if (currentMode === "airports") {
+      bar.innerHTML = `
+        <div class="stat-chip">AIRPORTS PINNED: <strong>${WORLD_AIRPORTS.length}</strong></div>
+        <div class="stat-chip">COVERAGE: <strong>GLOBAL</strong></div>
+      `;
+    } else if (currentMode === "radar") {
+      bar.innerHTML = `
+        <div class="stat-chip">RADAR: <strong>RAINVIEWER LIVE</strong></div>
+        <div class="stat-chip">SECTOR: <strong>EAST COAST MY</strong></div>
+      `;
+    } else {
+      bar.innerHTML = `
+        <div class="stat-chip">RINGS: <strong>100–1,000 KM</strong></div>
+        <div class="stat-chip">DATUM: <strong>KUANTAN BASE</strong></div>
+      `;
+    }
+  }
+
+  function updateLegend() {
+    const leg = $("legend-items");
+    if (currentMode === "airports") {
+      leg.innerHTML = `
+        <span><i class="dot-legend" style="background:var(--cyan); border-radius:50%;"></i>INTERNATIONAL HUB</span>
+        <span><i class="dot-legend" style="background:var(--yellow); border-radius:50%;"></i>REGIONAL AIRPORT</span>
+        <span><i class="dot-legend" style="background:var(--ok); border-radius:50%;"></i>KUANTAN BASE</span>
+      `;
+    } else if (currentMode === "radar") {
+      leg.innerHTML = `
+        <span><i class="dot-legend" style="background:#38e8ff;"></i>LIGHT RAIN</span>
+        <span><i class="dot-legend" style="background:#dfff36;"></i>MODERATE CELL</span>
+        <span><i class="dot-legend" style="background:#ff5c39;"></i>HEAVY CONVECTIVE STORM</span>
+      `;
+    } else {
+      leg.innerHTML = `
+        <span><i class="dot-legend" style="background:#5cff8d;"></i>100 KM</span>
+        <span><i class="dot-legend" style="background:#38e8ff;"></i>250 KM &amp; BEARINGS</span>
+        <span><i class="dot-legend" style="background:#dfff36;"></i>500 KM &amp; HUBS</span>
+        <span><i class="dot-legend" style="background:#ff8c24;"></i>1,000 KM</span>
+      `;
+    }
+  }
+
+  async function setMapMode(mode) {
+    currentMode = mode;
+    document.querySelectorAll(".mode-btn").forEach(btn => {
+      btn.classList.toggle("active", btn.dataset.mode === mode);
+    });
+
+    if (mode === "airports") {
+      $("map-mode-title").textContent = "GEOMAP // WORLDWIDE AIRPORT LOCATOR & ICAO/IATA PINS";
+      await toggleRadarLayer(false);
+      toggleRangeLayer(false);
+      renderAirports();
+      map.flyTo([4.2, 104.5], 5, { duration: 1.1 });
+    } else if (mode === "radar") {
+      $("map-mode-title").textContent = "GEOMAP // KUANTAN & PENINSULAR MALAYSIA PRECIPITATION RADAR";
+      airportsLayer.clearLayers();
+      toggleRangeLayer(false);
+      await toggleRadarLayer(true);
+      map.flyTo([3.8077, 103.3260], 7, { duration: 1.1 });
+    } else if (mode === "range") {
+      $("map-mode-title").textContent = "GEOMAP // KUANTAN RANGE RINGS & HUB BEARINGS";
+      airportsLayer.clearLayers();
+      await toggleRadarLayer(false);
+      toggleRangeLayer(true);
+      map.flyTo([8.0, 122.0], 3, { duration: 1.1 });
+    }
+
+    updateStatsBar();
+    updateLegend();
+  }
+
+  function resetMapView() {
+    setMapMode(currentMode);
+  }
+
+  // ================= WORLD CLOCKS / STATION LIST =================
+  function renderStationList() {
+    const container = $("station-list");
+    const now = new Date();
+    const mytHour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kuala_Lumpur", hour: "2-digit", hour12: false }).format(now));
+
+    container.innerHTML = STATIONS.map(st => {
+      const localTime = new Intl.DateTimeFormat("en-GB", {
+        timeZone: st.tz,
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false
+      }).format(now);
+
+      const stHour = Number(localTime.split(":")[0]);
+      let diff = stHour - mytHour;
+      if (diff > 12) diff -= 24;
+      if (diff < -12) diff += 24;
+      const deltaStr = diff === 0 ? "SAME AS KUA" : diff > 0 ? `+${diff}H AHEAD` : `${diff}H BEHIND`;
+      const isSelected = st.id === selectedStationId ? "selected" : "";
+
+      return `
+        <div class="world-item ${isSelected}" onclick="flyToStation('${st.id}')">
+          <div>
+            <div class="city-name">${st.name} <span class="city-tag">[${st.code}]</span></div>
+            <div class="city-sub">${st.role}</div>
+          </div>
+          <div>
+            <div class="city-time">${localTime}</div>
+            <div class="city-delta">${deltaStr}</div>
+          </div>
+        </div>
+      `;
+    }).join("");
+  }
+
+  function flyToStation(id) {
+    selectedStationId = id;
+    const st = STATIONS.find(s => s.id === id);
+    if (!st || !map) return;
+    renderStationList();
+    const zoomTarget = currentMode === "population" ? 4 : 8;
+    map.flyTo([st.lat, st.lon], zoomTarget, { duration: 1.1 });
+  }
+
+  // ================= BOTTOM SPLIT-FLAP FEED =================
+  let feedIdx = 0;
+  let feedAnimId = null;
+  const FLAP_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-/:. ";
+
+  function scrambleText(el, finalStr, duration = 320) {
+    if (feedAnimId) cancelAnimationFrame(feedAnimId);
+    const target = String(finalStr);
+    const start = performance.now();
+    function step(now) {
+      const p = Math.min((now - start) / duration, 1);
+      const locked = Math.floor(p * target.length);
+      let out = "";
+      for (let i = 0; i < target.length; i++) {
+        out += (i < locked || target[i] === " ")
+          ? target[i]
+          : FLAP_CHARS[Math.floor(Math.random() * FLAP_CHARS.length)];
+      }
+      el.textContent = out;
+      if (p < 1) {
+        feedAnimId = requestAnimationFrame(step);
+      } else {
+        el.textContent = target;
+        feedAnimId = null;
+      }
+    }
+    feedAnimId = requestAnimationFrame(step);
+  }
+
+  function renderFeed(animate = true) {
+    const item = FEED_ITEMS[feedIdx % FEED_ITEMS.length];
+    $("feed-category").textContent = `${item.cat} (${(feedIdx % FEED_ITEMS.length) + 1}/${FEED_ITEMS.length})`;
+    if (animate) {
+      scrambleText($("feed-headline"), item.title);
+    } else {
+      $("feed-headline").textContent = item.title;
+    }
+    $("feed-detail").textContent = item.detail;
+  }
+
+  function nextFeed() {
+    feedIdx = (feedIdx + 1) % FEED_ITEMS.length;
+    renderFeed(true);
+  }
+
+  function prevFeed() {
+    feedIdx = (feedIdx - 1 + FEED_ITEMS.length) % FEED_ITEMS.length;
+    renderFeed(true);
+  }
+
+  const scaleParam = Number(new URLSearchParams(window.location.search).get("scale"));
+  if (scaleParam >= 50 && scaleParam <= 150) {
+    document.documentElement.style.setProperty("--ui-scale", `${scaleParam}%`);
+  }
+
+  // INIT
+  $("weather-icon").innerHTML = WEATHER_ICONS.cloud;
+  updateClock();
+  fetchKuantanWeather();
+  initMap();
+  renderStationList();
+  renderFeed(false);
+
+  setInterval(updateClock, 1000);
+  setInterval(renderStationList, 60000);
+  setInterval(nextFeed, 10000);
+  setInterval(fetchKuantanWeather, 900000);
+</script>
+</body>
+</html>
